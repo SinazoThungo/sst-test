@@ -1,0 +1,20 @@
+title = "DevSecOps Secrets Detection"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hardcoded-password"
+description = "Hardcoded password detected"
+regex = '''(?i)\b(?:password|passwd|pwd)["']?\s*[:=]\s*["']([^"'\r\n]+)["']'''
+secretGroup = 1
+keywords = ["password", "passwd", "pwd"]
+
+[[rules.allowlists]]
+description = "Known placeholders and variable references"
+regexTarget = "secret"
+regexes = [
+    '''(?i)^(placeholder|changeme|your_password_here)$''',
+    '''^\$\{[^}]+\}$'''
+    
+]
