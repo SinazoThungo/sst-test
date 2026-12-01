@@ -28,3 +28,7 @@ Thumbs.db
 # Environment / credentials
 *.env
 *.properties.local
+
+
+# Gitleaks Reports
+reports/

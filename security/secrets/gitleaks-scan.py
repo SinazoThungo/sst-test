@@ -1,4 +1,5 @@
 
+import argparse
 import json
 import subprocess
 import sys
@@ -35,21 +36,33 @@ def remediation(rule):
     )
 
 
-def scan():
+def scan(mode="history"):
     with tempfile.TemporaryDirectory() as directory:
         raw_report = Path(directory) / "gitleaks.json"
 
+        command = [
+            "gitleaks", "git", ".",
+            "--config=.gitleaks.toml",
+            "--redact=100",
+            "--report-format=json",
+            f"--report-path={raw_report}",
+            "--exit-code=10",
+            "--ignore-gitleaks-allow"
+        ]
+
+        # Determine the scanning scope
+        if mode == "staged":
+            command.extend([
+                "--pre-commit",
+                "--staged"
+            ])
+        elif mode == "history":
+            command.append("--log-opts=--all")
+        else:
+            raise ValueError("Invalid scan mode")
+
         result = subprocess.run(
-            [
-                "gitleaks", "git", ".",
-                "--config=.gitleaks.toml",
-                "--log-opts=--all",
-                "--redact=100",
-                "--report-format=json",
-                f"--report-path={raw_report}",
-                "--exit-code=10",
-                "--ignore-gitleaks-allow"
-            ],
+            command,
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -74,7 +87,7 @@ def scan():
                 "description": f["Description"],
                 "file": f["File"],
                 "line": f["StartLine"],
-                "commit": f["Commit"],
+                "commit": f.get("Commit") or None,
                 "entropy": f.get("Entropy", 0),
                 "confidence": confidence(f),
                 "remediation": remediation(f["RuleID"])
@@ -85,6 +98,7 @@ def scan():
     return {
         "scanner": "gitleaks",
         "scan_type": "secrets",
+        "scan_mode": mode,
         "status": "FAIL" if findings else "PASS",
         "total": len(findings),
         "findings": findings
@@ -92,20 +106,44 @@ def scan():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="DevSecOps secrets detection scanner"
+    )
+
+    parser.add_argument(
+        "--mode",
+        choices=["history", "staged"],
+        default="history",
+        help="Select the scanning scope"
+    )
+
+    args = parser.parse_args()
+
+    # Determine the report destination
+    report_path = (
+        ROOT / "reports/secrets-staged.json"
+        if args.mode == "staged"
+        else REPORT
+    )
+
     try:
-        report = scan()
+        report = scan(args.mode)
     except Exception as error:
         report = {
+            "scanner": "gitleaks",
+            "scan_type": "secrets",
+            "scan_mode": args.mode,
             "status": "ERROR",
             "error": type(error).__name__
         }
 
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2))
 
+    print("Scan mode:", args.mode)
     print("Secrets scan:", report["status"])
     print("Total findings:", report.get("total", "Unknown"))
-    print("Report:", REPORT)
+    print("Report:", report_path)
 
     sys.exit({
         "PASS": 0,
